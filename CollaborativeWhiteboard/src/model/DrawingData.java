@@ -39,4 +39,7 @@ public class DrawingData {
             return null;
         }
     }
+    public static String cursorData(String user, int x, int y) {
+        return "CURSOR|" + user + "|" + x + "|" + y;
+    }
 }

@@ -1,7 +1,6 @@
 package ui;
 
 import client.SocketClient;
-import model.DrawingData;
 import model.User;
 
 import javax.swing.*;
@@ -20,33 +19,40 @@ public class WhiteboardUI extends JFrame {
         setLocationRelativeTo(null);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
 
-        // ===== DRAWING PANEL =====
-        drawingPanel = new DrawingPanel(data -> {
-            if (client != null) {
-                client.sendMessage(data.serialize());
-            }
-        });
-
-        // ===== SOCKET CLIENT =====
         client = new SocketClient("localhost", 5000, roomCode, message -> {
 
             if (message.startsWith("DRAW")) {
-                DrawingData d = DrawingData.deserialize(message);
-                if (d != null) drawingPanel.drawFromNetwork(d);
+                String[] p = message.split("\\|");
+                drawingPanel.drawFromNetwork(
+                        Integer.parseInt(p[1]),
+                        Integer.parseInt(p[2]),
+                        Integer.parseInt(p[3]),
+                        Integer.parseInt(p[4])
+                );
             }
 
             else if (message.startsWith("CHAT")) {
                 String[] p = message.split("\\|", 3);
-                chatPanel.receive(p[1] + ": " + p[2]); // ✅ always show
+                chatPanel.receive(p[1] + ": " + p[2]);
+            }
+
+            else if (message.startsWith("CURSOR")) {
+                String[] p = message.split("\\|");
+
+                String cursorUser = p[1];
+                int x = Integer.parseInt(p[2]);
+                int y = Integer.parseInt(p[3]);
+
+                if (!cursorUser.equals(user.getUsername())) {
+                    drawingPanel.updateCursor(cursorUser, x, y);
+                }
             }
         });
-        // ===== CHAT PANEL (AFTER CLIENT) =====
-        chatPanel = new ChatPanel(client, user.getUsername());
 
-        // ===== TOOL PANEL =====
+        drawingPanel = new DrawingPanel(user.getUsername(), msg -> client.sendMessage(msg));
+        chatPanel = new ChatPanel(client, user.getUsername());
         ToolPanel toolPanel = new ToolPanel(drawingPanel);
 
-        // ===== ADD COMPONENTS =====
         add(toolPanel, BorderLayout.NORTH);
         add(drawingPanel, BorderLayout.CENTER);
         add(chatPanel, BorderLayout.EAST);

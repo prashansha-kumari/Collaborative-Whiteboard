@@ -1,13 +1,10 @@
 package ui;
 
-import model.DrawingData;
-
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.*;
 import java.awt.image.BufferedImage;
-import java.util.ArrayList;
-import java.util.Stack;
+import java.util.*;
 import java.util.function.Consumer;
 
 public class DrawingPanel extends JPanel {
@@ -18,13 +15,16 @@ public class DrawingPanel extends JPanel {
     private Stack<Shape> undoShapes = new Stack<>();
     private Stack<Color> undoColors = new Stack<>();
 
+    private Map<String, Point> userCursors = new HashMap<>();
+
     private Point lastPoint;
     private String tool = "PENCIL";
     private Color color = Color.BLACK;
 
-    private Consumer<DrawingData> sender;
+    private Consumer<String> sender;
+    private String username;
 
-    // ===== IMAGE CLASS =====
+    // ===== IMAGE =====
     class ImageItem {
         BufferedImage img;
         int x, y, w, h;
@@ -43,27 +43,25 @@ public class DrawingPanel extends JPanel {
     }
 
     private ArrayList<ImageItem> images = new ArrayList<>();
-
     private ImageItem selectedImage = null;
     private Point offset;
     private boolean resizing = false;
 
-    public DrawingPanel(Consumer<DrawingData> sender) {
+    public DrawingPanel(String username, Consumer<String> sender) {
+        this.username = username;
         this.sender = sender;
+
         setBackground(Color.WHITE);
 
         MouseAdapter m = new MouseAdapter() {
 
             public void mousePressed(MouseEvent e) {
-
                 Point p = e.getPoint();
 
                 for (ImageItem img : images) {
                     if (img.getBounds().contains(p)) {
-
                         selectedImage = img;
 
-                        // Check resize corner
                         if (isNearCorner(img, p)) {
                             resizing = true;
                         } else {
@@ -77,10 +75,9 @@ public class DrawingPanel extends JPanel {
             }
 
             public void mouseDragged(MouseEvent e) {
-
                 Point p = e.getPoint();
 
-                // ===== MOVE IMAGE =====
+                // Move Image
                 if (selectedImage != null && !resizing) {
                     selectedImage.x = p.x - offset.x;
                     selectedImage.y = p.y - offset.y;
@@ -88,7 +85,7 @@ public class DrawingPanel extends JPanel {
                     return;
                 }
 
-                // ===== RESIZE IMAGE =====
+                // Resize Image
                 if (selectedImage != null && resizing) {
                     selectedImage.w = Math.max(30, p.x - selectedImage.x);
                     selectedImage.h = Math.max(30, p.y - selectedImage.y);
@@ -96,7 +93,6 @@ public class DrawingPanel extends JPanel {
                     return;
                 }
 
-                // ===== DRAW =====
                 if (lastPoint == null) return;
 
                 Point curr = p;
@@ -108,19 +104,12 @@ public class DrawingPanel extends JPanel {
                 shapes.add(line);
                 colors.add(drawColor);
 
+                // reset redo
                 undoShapes.clear();
                 undoColors.clear();
 
-                if (sender != null) {
-                    sender.accept(new DrawingData(
-                            tool,
-                            lastPoint.x, lastPoint.y,
-                            curr.x, curr.y,
-                            drawColor.getRed(),
-                            drawColor.getGreen(),
-                            drawColor.getBlue()
-                    ));
-                }
+                // send draw
+                sender.accept("DRAW|" + lastPoint.x + "|" + lastPoint.y + "|" + curr.x + "|" + curr.y);
 
                 lastPoint = curr;
                 repaint();
@@ -135,28 +124,32 @@ public class DrawingPanel extends JPanel {
 
         addMouseListener(m);
         addMouseMotionListener(m);
+
+        // CURSOR SEND
+        addMouseMotionListener(new MouseMotionAdapter() {
+            public void mouseMoved(MouseEvent e) {
+                sender.accept("CURSOR|" + username + "|" + e.getX() + "|" + e.getY());
+            }
+        });
     }
 
-    // ===== ADD IMAGE =====
     public void addImage(BufferedImage img) {
         images.add(new ImageItem(img, 100, 100, 200, 200));
         repaint();
     }
 
-
-    
-    // ===== CORNER DETECTION =====
     private boolean isNearCorner(ImageItem img, Point p) {
-        return new Rectangle(
-                img.x + img.w - 15,
-                img.y + img.h - 15,
-                30, 30
-        ).contains(p);
+        return new Rectangle(img.x + img.w - 15, img.y + img.h - 15, 30, 30).contains(p);
     }
 
-    public void drawFromNetwork(DrawingData d) {
-        shapes.add(new java.awt.geom.Line2D.Float(d.x1, d.y1, d.x2, d.y2));
-        colors.add(new Color(d.r, d.g, d.b));
+    public void drawFromNetwork(int x1, int y1, int x2, int y2) {
+        shapes.add(new java.awt.geom.Line2D.Float(x1, y1, x2, y2));
+        colors.add(Color.BLACK);
+        repaint();
+    }
+
+    public void updateCursor(String user, int x, int y) {
+        userCursors.put(user, new Point(x, y));
         repaint();
     }
 
@@ -164,14 +157,10 @@ public class DrawingPanel extends JPanel {
         super.paintComponent(g);
 
         Graphics2D g2 = (Graphics2D) g;
-
-        // Smooth drawing
-        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
-                RenderingHints.VALUE_ANTIALIAS_ON);
-
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g2.setStroke(new BasicStroke(3, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
 
-        // Draw lines
+        // Draw shapes
         for (int i = 0; i < shapes.size(); i++) {
             g2.setColor(colors.get(i));
             g2.draw(shapes.get(i));
@@ -180,10 +169,17 @@ public class DrawingPanel extends JPanel {
         // Draw images
         for (ImageItem img : images) {
             g2.drawImage(img.img, img.x, img.y, img.w, img.h, null);
-
-            // border
             g2.setColor(Color.BLUE);
             g2.drawRect(img.x, img.y, img.w, img.h);
+        }
+
+        // Draw cursors
+        for (Map.Entry<String, Point> entry : userCursors.entrySet()) {
+            g2.setColor(Color.RED);
+            g2.fillOval(entry.getValue().x, entry.getValue().y, 8, 8);
+
+            g2.setColor(Color.BLACK);
+            g2.drawString(entry.getKey(), entry.getValue().x + 10, entry.getValue().y);
         }
     }
 
@@ -205,6 +201,7 @@ public class DrawingPanel extends JPanel {
         }
     }
 
+    // ===== CLEAR =====
     public void clear() {
         shapes.clear();
         colors.clear();
